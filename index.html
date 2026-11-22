@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Libreria">
+  <meta name="theme-color" content="#334f45">
+  <title>Libreria di casa</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>Libreria</h1>
+    <div class="topbar-right">
+      <span id="queueBadge" class="badge hidden" title="Modifiche da inviare">0</span>
+      <button id="syncBtn" class="icon-btn" aria-label="Aggiorna">⟳</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- ===== SCANSIONA ===== -->
+    <section id="view-scan" class="view active">
+      <div class="context card">
+        <label>Ripiano corrente
+          <div class="row">
+            <select id="curRipiano"></select>
+            <button id="newRipianoBtn" class="btn small secondary">+ Nuovo</button>
+          </div>
+        </label>
+        <label>Proprietario
+          <select id="curProprietario"></select>
+        </label>
+      </div>
+
+      <div id="reader-wrap" class="card">
+        <div id="reader"></div>
+        <div id="scanHint" class="hint">Inquadra il codice a barre sul retro del libro</div>
+        <div class="row">
+          <button id="scanToggle" class="btn primary grow">Avvia scanner</button>
+          <button id="manualBtn" class="btn secondary">Senza barcode</button>
+        </div>
+        <label class="check"><input type="checkbox" id="autoSave"> Salva automaticamente se trovato</label>
+      </div>
+
+      <div id="lastAdded" class="card hidden">
+        <div class="card-title">Ultimi inseriti in questa sessione</div>
+        <ul id="sessionList" class="book-list compact"></ul>
+      </div>
+    </section>
+
+    <!-- ===== CERCA ===== -->
+    <section id="view-search" class="view">
+      <div class="card">
+        <input id="searchInput" type="search" placeholder="Titolo, autore o ISBN" autocomplete="off">
+        <div class="row">
+          <select id="filterRipiano"><option value="">Tutti i ripiani</option></select>
+          <select id="filterProprietario"><option value="">Tutti</option></select>
+        </div>
+        <div id="searchCount" class="hint"></div>
+      </div>
+      <ul id="results" class="book-list"></ul>
+    </section>
+
+    <!-- ===== RIPIANI ===== -->
+    <section id="view-shelves" class="view">
+      <ul id="shelfList" class="shelf-list"></ul>
+    </section>
+
+    <!-- ===== IMPOSTAZIONI ===== -->
+    <section id="view-settings" class="view">
+      <div class="card">
+        <div class="card-title">Collegamento all'archivio</div>
+        <label>URL Apps Script (finisce con /exec)
+          <input id="cfgUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off">
+        </label>
+        <label>Chiave
+          <input id="cfgKey" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+        </label>
+        <label>Il tuo nome (compare in "Aggiunto da")
+          <input id="cfgName" type="text" placeholder="Enrico">
+        </label>
+        <button id="cfgSave" class="btn primary">Salva e collega</button>
+        <div id="cfgStatus" class="hint"></div>
+      </div>
+      <div class="card">
+        <div class="card-title">Configurare un altro telefono</div>
+        <p class="hint">Copia questo codice e mandalo all'altra persona: lo incolla qui sotto nella sua app.</p>
+        <button id="cfgCopy" class="btn secondary">Copia codice di configurazione</button>
+        <label>Incolla un codice ricevuto
+          <input id="cfgPaste" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+        </label>
+        <button id="cfgApply" class="btn secondary">Applica codice</button>
+      </div>
+      <div class="card">
+        <div class="card-title">Esporta</div>
+        <button id="exportCsv" class="btn secondary">Scarica elenco CSV</button>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabbar">
+    <button data-view="scan" class="active"><span>▦</span>Scansiona</button>
+    <button data-view="search"><span>⌕</span>Cerca</button>
+    <button data-view="shelves"><span>☰</span>Ripiani</button>
+    <button data-view="settings"><span>⚙</span>Impostazioni</button>
+  </nav>
+
+  <!-- ===== FOGLIO MODALE LIBRO ===== -->
+  <div id="sheet" class="sheet hidden" role="dialog" aria-modal="true">
+    <div class="sheet-panel">
+      <div class="sheet-head">
+        <h2 id="sheetTitle">Libro</h2>
+        <button id="sheetClose" class="icon-btn" aria-label="Chiudi">✕</button>
+      </div>
+      <div id="dupWarn" class="warn hidden"></div>
+      <div class="book-edit">
+        <img id="fCover" class="cover hidden" alt="" onerror="this.classList.add('hidden')">
+        <div class="grow">
+          <label>Titolo <input id="fTitolo" type="text"></label>
+          <label>Autore <input id="fAutore" type="text"></label>
+        </div>
+      </div>
+      <div class="row">
+        <label class="grow">Editore <input id="fEditore" type="text"></label>
+        <label style="width:90px">Anno <input id="fAnno" type="text" inputmode="numeric"></label>
+      </div>
+      <label>ISBN
+        <div class="row">
+          <input id="fIsbn" type="text" inputmode="numeric" class="grow">
+          <button id="fLookup" class="btn small secondary">Cerca dati</button>
+        </div>
+      </label>
+      <div id="titleResults" class="hidden"></div>
+      <div class="row">
+        <label class="grow">Ripiano <select id="fRipiano"></select></label>
+        <label class="grow">Proprietario <select id="fProprietario"></select></label>
+      </div>
+      <label>Note <input id="fNote" type="text" placeholder="Prestato a..., edizione, ecc."></label>
+      <div class="row sheet-actions">
+        <button id="fDelete" class="btn danger hidden">Elimina</button>
+        <button id="fSearchTitle" class="btn secondary hidden">Cerca per titolo</button>
+        <button id="fSave" class="btn primary grow">Salva</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== MODALE NUOVO RIPIANO ===== -->
+  <div id="shelfSheet" class="sheet hidden" role="dialog" aria-modal="true">
+    <div class="sheet-panel">
+      <div class="sheet-head">
+        <h2>Nuovo ripiano</h2>
+        <button id="shelfClose" class="icon-btn" aria-label="Chiudi">✕</button>
+      </div>
+      <div class="row">
+        <label class="grow">Stanza <input id="sStanza" type="text" placeholder="Soggiorno"></label>
+        <label style="width:80px">Libreria <input id="sLibreria" type="text" placeholder="A"></label>
+        <label style="width:80px">Ripiano <input id="sRipiano" type="text" inputmode="numeric" placeholder="1"></label>
+      </div>
+      <label>Codice <input id="sCodice" type="text" placeholder="SAL-A1" autocapitalize="characters"></label>
+      <label>Note <input id="sNote" type="text"></label>
+      <button id="shelfSave" class="btn primary">Crea ripiano</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="vendor/html5-qrcode.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
