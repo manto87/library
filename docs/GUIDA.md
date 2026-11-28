@@ -49,6 +49,31 @@ L'app installata e Safari non condividono i dati salvati: la configurazione va f
 
 **Per tua moglie:** nella tua app vai su Impostazioni e premi **Copia codice di configurazione**, poi mandaglielo su WhatsApp. Lei installa l'app come al punto 2, incolla il codice in **Incolla un codice ricevuto**, preme **Applica codice**, scrive il suo nome e preme **Salva e collega**.
 
+## 4b. Lettura dei dorsi e delle copertine (facoltativa)
+
+Con questa funzione fotografi un ripiano e l'app riconosce titoli e autori dai dorsi. Serve anche per i libri il cui ISBN non viene trovato: dalla foto della copertina legge titolo, autore ed editore. Le foto vengono analizzate da un modello di intelligenza artificiale. La chiave del servizio resta nelle proprietà dell'Apps Script e non finisce mai nell'app né su GitHub.
+
+**1. Aggiorna lo script.** Copia di nuovo `apps-script/Code.gs` dal repository e sostituisci tutto il codice in Apps Script. Poi vai su **Esegui il deployment > Gestisci deployment**, premi la matita, scegli **Versione: Nuova versione** e premi **Esegui il deployment**. L'URL `/exec` resta lo stesso.
+
+**2. Scegli il servizio e crea la chiave** (ne basta uno):
+
+- **Google Gemini** (consigliato): vai su https://aistudio.google.com, accedi con il tuo account Google e premi **Get API key > Create API key**. C'è una quota gratuita; per gli utenti europei Google applica comunque le regole sui dati dei servizi a pagamento, quindi le foto non vengono usate per addestrare i modelli. I termini di Google prevedono però che, per app usate da utenti nello Spazio economico europeo, si usino i servizi a pagamento. Se vuoi essere in regola fino in fondo, attiva la fatturazione: con poche centinaia di foto il costo resta di pochi centesimi.
+- **Anthropic (Claude)**: vai su https://console.anthropic.com, crea una chiave in **API Keys** e aggiungi del credito: si paga a consumo, pochi centesimi ogni dieci foto. È un account separato dall'abbonamento a Claude.
+
+**3. Inserisci la chiave.** In Apps Script premi l'ingranaggio (**Impostazioni progetto**), scorri fino a **Proprietà script**, premi **Aggiungi proprietà script** e scrivi:
+- Proprietà: `GEMINI_API_KEY` (oppure `ANTHROPIC_API_KEY`)
+- Valore: la chiave
+
+Salva. Non serve un nuovo deployment: le proprietà vengono lette a ogni richiesta.
+
+**4. Sull'iPhone** chiudi e riapri l'app, poi premi ⟳. Nella schermata Scansiona compare la sezione **Foto del ripiano**.
+
+**Consigli per le foto dei dorsi:**
+- 10-20 libri per foto: con un ripiano intero i dorsi sottili diventano troppo piccoli.
+- Telefono parallelo al ripiano, foto dritta, buona luce, senza riflessi sulle copertine lucide.
+- Controlla sempre l'elenco prima di aggiungere: i libri già in archivio e le letture incerte sono già deselezionati, ma un titolo può essere letto male.
+- I libri aggiunti dalle foto dei dorsi non hanno l'ISBN. Puoi completarlo dopo, scansionando il barcode: l'app ti dirà che il libro esiste già.
+
 ## 5. Come si usa
 
 1. In **Scansiona** scegli il **ripiano corrente** (oppure **+ Nuovo**: il codice viene proposto da stanza, libreria e ripiano, per esempio `STU-B2`) e il **proprietario**.
@@ -66,8 +91,8 @@ Se manca la rete, i libri vengono salvati sul telefono e inviati al foglio appen
 
 ## Limiti da sapere
 
-- **Libri senza dati online.** Google Books copre bene l'editoria italiana recente, ma non tutta. Per edizioni vecchie o piccoli editori capiterà di dover scrivere titolo e autore a mano.
-- **Libri vecchi senza ISBN** (più o meno prima degli anni '70) non hanno barcode. Per quelli è più veloce fotografare il ripiano e mandarmi la foto: ti preparo le righe da incollare nel foglio.
+- **Libri senza dati online.** Google Books copre bene l'editoria italiana recente, ma non tutta. Se hai attivato la lettura delle foto, usa **Leggi i dati dalla foto della copertina**; altrimenti scrivi titolo e autore a mano.
+- **Libri vecchi senza ISBN** (più o meno prima degli anni '70) non hanno barcode: per quelli usa la foto dei dorsi.
 - **Barcode diversi dall'ISBN** (riviste, prezzi, codici del negozio) vengono scartati con un avviso.
 - **Permesso fotocamera.** Nelle app aggiunte alla schermata Home, iOS a volte richiede il permesso della fotocamera a ogni apertura. È un comportamento di iOS, non dell'app.
 - **Ricerche su Google Books senza chiave API.** Esiste un limite giornaliero di richieste. Per 500-600 libri, distribuiti su più sessioni, non dovrebbe essere un problema.

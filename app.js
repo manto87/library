@@ -68,7 +68,10 @@ async function loadAll(silent) {
     const d = await api('init');
     data = d;
     // i libri aggiunti offline e non ancora inviati restano visibili
-    queue.filter(op => op.action === 'add').forEach(op => data.libri.push(op.book));
+    queue.forEach(op => {
+      if (op.action === 'add') data.libri.push(op.book);
+      if (op.action === 'addMany') op.books.forEach(b => data.libri.push(b));
+    });
     saveData();
     renderAll();
     if (!silent) toast('Archivio aggiornato: ' + data.libri.length + ' libri');
@@ -88,7 +91,10 @@ async function flush() {
       const op = queue[0];
       inflight = op;
       try {
-        if (op.action === 'add') {
+        if (op.action === 'addMany') {
+          const saved = await api('addMany', { books: op.books.map(stripLocal) });
+          op.books.forEach((b, i) => { if (saved[i]) replaceTempId(b.id, saved[i]); });
+        } else if (op.action === 'add') {
           const saved = await api('add', { book: stripLocal(op.book) });
           replaceTempId(op.book.id, saved);
         } else if (op.action === 'update') {
@@ -362,7 +368,7 @@ async function onScan(text) {
   const now = Date.now();
   if (code === lastCode && now - lastCodeAt < 4000) return;
   lastCode = code; lastCodeAt = now;
-  if (!$('sheet').classList.contains('hidden')) return;
+  if (!$('sheet').classList.contains('hidden') || !$('spineSheet').classList.contains('hidden')) return;
 
   let isbn = code;
   if (code.length === 12) isbn = '0' + code; // UPC-A
@@ -412,16 +418,33 @@ function updateBook(b) {
   const i = data.libri.findIndex(x => x.id === b.id);
   if (i >= 0) data.libri[i] = b;
   saveData();
-  const pendingAdd = queue.find(op => op.action === 'add' && op.book.id === b.id && op !== inflight);
-  if (pendingAdd) { pendingAdd.book = b; saveQueue(); flush(); }
-  else enqueue({ action: 'update', book: b });
+  const pend = findPendingAdd(b.id);
+  if (pend) {
+    if (pend.op.action === 'add') pend.op.book = b; else pend.op.books[pend.idx] = b;
+    saveQueue(); flush();
+  } else enqueue({ action: 'update', book: b });
   renderAll();
+}
+
+// un libro ancora da inviare (non già in volo) dentro un'operazione add o addMany
+function findPendingAdd(id) {
+  for (const op of queue) {
+    if (op === inflight) continue;
+    if (op.action === 'add' && op.book.id === id) return { op, idx: 0 };
+    if (op.action === 'addMany') { const idx = op.books.findIndex(x => x.id === id); if (idx >= 0) return { op, idx }; }
+  }
+  return null;
 }
 
 function deleteBook(b) {
   data.libri = data.libri.filter(x => x.id !== b.id);
   session = session.filter(x => x.id !== b.id);
   saveData();
+  const pend = findPendingAdd(b.id);
+  if (pend && pend.op.action === 'addMany') {
+    pend.op.books.splice(pend.idx, 1);
+    if (!pend.op.books.length) queue = queue.filter(op => op !== pend.op);
+  }
   queue = queue.filter(op => op === inflight || !(op.book && op.book.id === b.id));
   if (String(b.id).startsWith('tmp-')) saveQueue(); // mai arrivato al foglio, o lo cancella replaceTempId
   else enqueue({ action: 'delete', id: b.id });
@@ -459,6 +482,7 @@ function openSheet(book, opts = {}) {
   fillSelect($('fProprietario'), proprietarioItems(), book.proprietario || prefs.curProprietario, '—');
   $('fDelete').classList.toggle('hidden', !!opts.isNew);
   $('fSearchTitle').classList.toggle('hidden', !opts.isNew);
+  $('fCoverRead').classList.toggle('hidden', !data.vision);
   $('titleResults').classList.add('hidden');
   $('titleResults').innerHTML = '';
 
@@ -561,6 +585,139 @@ async function onSearchTitle() {
   }
 }
 
+// ---------------- lettura da foto (dorsi e copertina) ----------------
+function busy(text) { $('busyText').textContent = text; $('busy').classList.remove('hidden'); }
+function unbusy() { $('busy').classList.add('hidden'); }
+
+async function photoToBase64(file, maxSide = 2000, quality = 0.85) {
+  const img = await loadImage(file);
+  const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.naturalWidth * scale);
+  c.height = Math.round(img.naturalHeight * scale);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  URL.revokeObjectURL(img.src);
+  const url = c.toDataURL('image/jpeg', quality);
+  return { b64: url.slice(url.indexOf(',') + 1), preview: url };
+}
+
+const ARTICLES = /^(il|lo|la|i|gli|le|l|un|uno|una|the|a|an)\s+/;
+function titleKey(t) {
+  return norm(t).replace(/['’]/g, ' ').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim().replace(ARTICLES, '');
+}
+function findSimilar(titolo, autore) {
+  const k = titleKey(titolo);
+  if (!k) return null;
+  const surname = norm(autore).split(/[\s,]+/).filter(w => w.length > 2).pop() || '';
+  return data.libri.find(b => {
+    const bk = titleKey(b.titolo);
+    if (!bk) return false;
+    const sameTitle = bk === k || (Math.min(bk.length, k.length) >= 8 && (bk.includes(k) || k.includes(bk)));
+    if (!sameTitle) return false;
+    return !surname || !b.autore || norm(b.autore).includes(surname);
+  }) || null;
+}
+
+let spineItems = [];
+
+async function onSpinePhoto(file) {
+  if (!file) return;
+  busy('Leggo i dorsi… può volerci fino a mezzo minuto');
+  try {
+    const { b64, preview } = await photoToBase64(file, 2000, 0.85);
+    const res = await api('vision', { mode: 'spines', image: b64 });
+    openSpineSheet(res, preview);
+  } catch (e) {
+    toast('Lettura non riuscita: ' + e.message, 4500);
+  } finally { unbusy(); }
+}
+
+function openSpineSheet(res, preview) {
+  spineItems = (res.libri || []).map(b => {
+    const titolo = String(b.titolo || '').trim(), autore = String(b.autore || '').trim();
+    const dup = findSimilar(titolo, autore);
+    return { titolo, autore, editore: String(b.editore || '').trim(), certezza: b.certezza || 'media',
+             dup, on: !dup && b.certezza !== 'bassa' };
+  });
+  const ill = res.illeggibili || 0;
+  $('spineInfo').textContent = 'Ripiano ' + prefs.curRipiano + ' · ' + spineItems.length + ' libri riconosciuti' +
+    (ill ? ', ' + ill + ' dorsi illeggibili (inseriscili a mano o rifai la foto più da vicino)' : '') +
+    '. Controlla titoli e autori prima di aggiungere.';
+  $('spinePreview').src = preview;
+  renderSpineList();
+  pauseScanner();
+  $('spineSheet').classList.remove('hidden');
+}
+
+function renderSpineList() {
+  const ul = $('spineList');
+  if (!spineItems.length) {
+    ul.innerHTML = '<li><div class="fields hint">Non ho riconosciuto nessun dorso. Prova con una foto più vicina, dritta e con più luce.</div></li>';
+  } else {
+    ul.innerHTML = spineItems.map((it, i) => '<li class="' + (it.on ? '' : 'off') + '" data-i="' + i + '">' +
+      '<input type="checkbox" ' + (it.on ? 'checked' : '') + '>' +
+      '<div class="fields"><input class="t" type="text" value="' + esc(it.titolo) + '" placeholder="Titolo">' +
+      '<input class="a" type="text" value="' + esc(it.autore) + '" placeholder="Autore">' +
+      '<div class="flags">' + [it.editore && esc(it.editore),
+        it.certezza === 'bassa' ? 'lettura incerta' : it.certezza === 'media' ? 'lettura parziale' : '',
+        it.dup ? '<span class="dup">già in archivio (' + esc(it.dup.ripiano || '—') + ')</span>' : ''].filter(Boolean).join(' · ') +
+      '</div></div></li>').join('');
+    ul.querySelectorAll('li[data-i]').forEach(li => {
+      const it = spineItems[+li.dataset.i];
+      li.querySelector('input[type=checkbox]').onchange = e => { it.on = e.target.checked; li.classList.toggle('off', !it.on); updateSpineCount(); };
+      li.querySelector('input.t').oninput = e => { it.titolo = e.target.value; };
+      li.querySelector('input.a').oninput = e => { it.autore = e.target.value; };
+    });
+  }
+  updateSpineCount();
+}
+
+function updateSpineCount() {
+  const n = spineItems.filter(it => it.on && it.titolo.trim()).length;
+  $('spineSave').textContent = n ? 'Aggiungi ' + n + (n === 1 ? ' libro' : ' libri') : 'Nessun libro selezionato';
+  $('spineSave').disabled = !n;
+}
+
+function closeSpineSheet() { $('spineSheet').classList.add('hidden'); resumeScanner(); }
+
+function onSpineSave() {
+  const chosen = spineItems.filter(it => it.on && it.titolo.trim());
+  if (!chosen.length) return;
+  addMany(chosen.map(it => ({ titolo: it.titolo.trim(), autore: it.autore.trim(), editore: it.editore, note: '' })));
+  toast('Aggiunti ' + chosen.length + ' libri in ' + prefs.curRipiano);
+  closeSpineSheet();
+}
+
+function addMany(list) {
+  const base = Date.now();
+  const books = list.map((f, i) => Object.assign({
+    id: 'tmp-' + base + '-' + i + '-' + Math.random().toString(36).slice(2, 6),
+    isbn: '', titolo: '', autore: '', editore: '', anno: '',
+    proprietario: prefs.curProprietario || '', ripiano: prefs.curRipiano || '',
+    note: '', copertina: '', aggiuntoIl: new Date().toISOString(), aggiuntoDa: cfg.name || '', _local: true
+  }, f));
+  books.forEach(b => { data.libri.push(b); session.unshift(b); });
+  saveData();
+  enqueue({ action: 'addMany', books });
+  renderSession();
+}
+
+async function onCoverPhoto(file) {
+  if (!file) return;
+  busy('Leggo la copertina…');
+  try {
+    const { b64 } = await photoToBase64(file, 1600, 0.85);
+    const r = await api('vision', { mode: 'cover', image: b64 });
+    const isbn = normalizeIsbn(r.isbn);
+    const info = { titolo: r.titolo, autore: r.autore, editore: r.editore, anno: String(r.anno || '').slice(0, 4) };
+    if (isValidIsbn13(isbn)) info.isbn = isbn;
+    applyInfo(info);
+    toast(r.titolo ? 'Dati letti dalla copertina: controllali' : 'Non sono riuscito a leggere il titolo', 3000);
+  } catch (e) {
+    toast('Lettura non riuscita: ' + e.message, 4500);
+  } finally { unbusy(); }
+}
+
 // ---------------- ripiani ----------------
 function openShelfSheet() {
   ['sStanza', 'sLibreria', 'sRipiano', 'sCodice', 'sNote'].forEach(id => $(id).value = '');
@@ -628,6 +785,7 @@ function renderContext() {
   fillSelect($('filterRipiano'), ripianoItems(), fr, 'Tutti i ripiani');
   fillSelect($('filterProprietario'), proprietarioItems(), fp, 'Tutti');
   $('autoSave').checked = !!prefs.autoSave;
+  $('spineCard').classList.toggle('hidden', !data.vision);
 }
 
 function renderSearch() {
@@ -734,6 +892,16 @@ function bind() {
   $('curProprietario').onchange = e => { prefs.curProprietario = e.target.value; savePrefs(); };
   $('autoSave').onchange = e => { prefs.autoSave = e.target.checked; savePrefs(); };
   $('newRipianoBtn').onclick = openShelfSheet;
+  $('spineBtn').onclick = () => {
+    if (!prefs.curRipiano) { toast('Prima scegli o crea il ripiano corrente'); return; }
+    $('spineInput').value = ''; $('spineInput').click();
+  };
+  $('spineInput').onchange = e => onSpinePhoto(e.target.files && e.target.files[0]);
+  $('spineClose').onclick = closeSpineSheet;
+  $('spineSave').onclick = onSpineSave;
+  $('spineAgain').onclick = () => { closeSpineSheet(); $('spineInput').value = ''; $('spineInput').click(); };
+  $('fCoverRead').onclick = () => { $('coverInput').value = ''; $('coverInput').click(); };
+  $('coverInput').onchange = e => onCoverPhoto(e.target.files && e.target.files[0]);
   $('zoom').oninput = e => { prefs.zoom = +e.target.value; savePrefs(); applyZoom(e.target.value); };
   $('torchBtn').onclick = toggleTorch;
   $('photoBtn').onclick = () => {

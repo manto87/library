@@ -38,6 +38,13 @@
         </label>
       </div>
 
+      <div id="spineCard" class="card hidden">
+        <div class="card-title">Foto del ripiano</div>
+        <p class="hint">Fotografa i dorsi: riconosco titoli e autori e li aggiungi tutti insieme. Meglio 10-20 libri per foto, dritti e ben illuminati.</p>
+        <button id="spineBtn" class="btn primary" style="width:100%">Fotografa i dorsi</button>
+        <input id="spineInput" type="file" accept="image/*" class="hidden">
+      </div>
+
       <div id="reader-wrap" class="card">
         <div id="reader"></div>
         <div id="camControls" class="cam-controls hidden">
@@ -157,6 +164,8 @@
         <label class="grow">Proprietario <select id="fProprietario"></select></label>
       </div>
       <label>Note <input id="fNote" type="text" placeholder="Prestato a..., edizione, ecc."></label>
+      <button id="fCoverRead" class="btn secondary hidden" style="width:100%;margin-bottom:10px">Leggi i dati dalla foto della copertina</button>
+      <input id="coverInput" type="file" accept="image/*" capture="environment" class="hidden">
       <div class="row sheet-actions">
         <button id="fDelete" class="btn danger hidden">Elimina</button>
         <button id="fSearchTitle" class="btn secondary hidden">Cerca per titolo</button>
@@ -182,6 +191,25 @@
       <button id="shelfSave" class="btn primary">Crea ripiano</button>
     </div>
   </div>
+
+  <!-- ===== REVISIONE DORSI ===== -->
+  <div id="spineSheet" class="sheet hidden" role="dialog" aria-modal="true">
+    <div class="sheet-panel">
+      <div class="sheet-head">
+        <h2 id="spineTitle">Libri riconosciuti</h2>
+        <button id="spineClose" class="icon-btn" aria-label="Chiudi">✕</button>
+      </div>
+      <div id="spineInfo" class="hint"></div>
+      <img id="spinePreview" class="spine-preview" alt="">
+      <ul id="spineList" class="spine-list"></ul>
+      <div class="row sheet-actions">
+        <button id="spineAgain" class="btn secondary">Altra foto</button>
+        <button id="spineSave" class="btn primary grow">Aggiungi</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="busy" class="busy hidden"><div class="busy-box"><div class="spinner"></div><div id="busyText">Attendi…</div></div></div>
 
   <div id="toast" class="toast hidden"></div>
 
