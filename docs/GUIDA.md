@@ -53,6 +53,9 @@ L'app installata e Safari non condividono i dati salvati: la configurazione va f
 
 1. In **Scansiona** scegli il **ripiano corrente** (oppure **+ Nuovo**: il codice viene proposto da stanza, libreria e ripiano, per esempio `STU-B2`) e il **proprietario**.
 2. Premi **Avvia scanner** e inquadra il codice a barre sul retro del libro. Quando lo legge, il telefono fa un bip e l'app cerca i dati su Google Books e poi su Open Library.
+   - Se lo scanner continuo fa fatica: tieni il libro a 20-25 cm (gli iPhone recenti non mettono a fuoco più vicino) e usa il cursore **Zoom** quando compare. Con poca luce usa **Torcia**, se il telefono la supporta.
+   - **Foto barcode** apre la fotocamera dell'iPhone: scatti una foto al codice e l'app lo legge dalla foto. È più lento ma molto più affidabile.
+   - In alternativa puoi **digitare l'ISBN**: sono le 13 cifre stampate sotto il barcode.
 3. Controlla i dati e premi **Salva**. Quando i dati sono buoni, attiva **Salva automaticamente se trovato** e scansioni in sequenza senza toccare il telefono.
 4. Se il libro è **già in archivio**, l'app te lo dice e ti propone di spostarlo nel ripiano corrente oppure di registrare un'altra copia.
 5. Per un libro **senza barcode** premi **Senza barcode**, scrivi titolo o autore e premi **Cerca per titolo**, oppure compila a mano.

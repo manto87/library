@@ -1,6 +1,6 @@
 // Service worker: l'app si apre anche senza rete. Prima prova la rete (così gli aggiornamenti arrivano subito),
 // se manca usa la copia salvata.
-const CACHE = 'libreria-v1';
+const CACHE = 'libreria-v2';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
   'vendor/html5-qrcode.min.js', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 

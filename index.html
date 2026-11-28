@@ -40,10 +40,25 @@
 
       <div id="reader-wrap" class="card">
         <div id="reader"></div>
-        <div id="scanHint" class="hint">Inquadra il codice a barre sul retro del libro</div>
+        <div id="camControls" class="cam-controls hidden">
+          <label id="zoomWrap" class="hidden">Zoom <span id="zoomVal"></span>
+            <input id="zoom" type="range" min="1" max="3" step="0.1" value="1">
+          </label>
+          <button id="torchBtn" class="btn small secondary hidden">Torcia</button>
+        </div>
+        <div id="scanHint" class="hint">Tieni il libro a 20-25 cm, codice orizzontale e ben illuminato</div>
         <div class="row">
           <button id="scanToggle" class="btn primary grow">Avvia scanner</button>
-          <button id="manualBtn" class="btn secondary">Senza barcode</button>
+          <button id="photoBtn" class="btn secondary">Foto barcode</button>
+        </div>
+        <input id="photoInput" type="file" accept="image/*" capture="environment" class="hidden">
+        <div id="reader-file" class="hidden"></div>
+        <div class="row isbn-row">
+          <input id="isbnQuick" type="text" inputmode="numeric" placeholder="oppure digita l'ISBN" class="grow" maxlength="17">
+          <button id="isbnQuickBtn" class="btn small secondary">Cerca</button>
+        </div>
+        <div class="row">
+          <button id="manualBtn" class="btn secondary grow">Libro senza barcode</button>
         </div>
         <label class="check"><input type="checkbox" id="autoSave"> Salva automaticamente se trovato</label>
       </div>

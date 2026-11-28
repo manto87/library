@@ -231,21 +231,127 @@ async function startScanner() {
   try {
     await scanner.start(
       { facingMode: 'environment' },
-      { fps: 10, qrbox: (w, h) => ({ width: Math.floor(w * 0.85), height: Math.floor(Math.min(h, w) * 0.4) }) },
+      {
+        fps: 12,
+        // area di lettura larga e bassa, adatta ai codici a barre lineari
+        qrbox: (w, h) => ({ width: Math.floor(w * 0.9), height: Math.floor(Math.max(80, Math.min(h * 0.45, w * 0.45))) }),
+        aspectRatio: 1.7777778,
+        disableFlip: true,
+        // risoluzione più alta del default: su iPhone le barre sottili diventano leggibili
+        videoConstraints: {
+          facingMode: 'environment',
+          width: { ideal: 1920 },
+          height: { ideal: 1080 }
+        }
+      },
       onScan,
       () => {}
     );
     scanning = true;
     $('scanToggle').textContent = 'Ferma scanner';
+    setupCamControls();
   } catch (e) {
     toast('Fotocamera non disponibile: ' + (e.message || e), 4000);
   }
+}
+
+function setupCamControls() {
+  let caps = {};
+  try { caps = scanner.getRunningTrackCapabilities() || {}; } catch (e) { caps = {}; }
+  const box = $('camControls');
+  let any = false;
+  // zoom: con lo zoom si tiene il libro più lontano, dove l'iPhone mette a fuoco
+  if (caps.zoom && caps.zoom.max > caps.zoom.min) {
+    const z = $('zoom');
+    z.min = caps.zoom.min; z.max = Math.min(caps.zoom.max, 5); z.step = caps.zoom.step || 0.1;
+    const wanted = Math.min(Math.max(prefs.zoom || 2, +z.min), +z.max);
+    z.value = wanted;
+    applyZoom(wanted);
+    $('zoomWrap').classList.remove('hidden');
+    any = true;
+  } else {
+    $('zoomWrap').classList.add('hidden');
+  }
+  if (caps.torch) { $('torchBtn').classList.remove('hidden'); $('torchBtn').classList.remove('on'); any = true; }
+  else $('torchBtn').classList.add('hidden');
+  box.classList.toggle('hidden', !any);
+}
+
+function applyZoom(v) {
+  $('zoomVal').textContent = (+v).toFixed(1) + '×';
+  try { scanner.applyVideoConstraints({ advanced: [{ zoom: +v }] }).catch(() => {}); } catch (e) { /* non supportato */ }
+}
+
+async function toggleTorch() {
+  const btn = $('torchBtn');
+  const on = !btn.classList.contains('on');
+  try {
+    await scanner.applyVideoConstraints({ advanced: [{ torch: on }] });
+    btn.classList.toggle('on', on);
+  } catch (e) { toast('Torcia non disponibile'); }
+}
+
+// ---- lettura da foto: usa la fotocamera nativa dell'iPhone (messa a fuoco e risoluzione piene)
+let fileScanner = null;
+
+function loadImage(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Immagine non leggibile'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+function imageVariants(img) {
+  // versioni ridimensionate (e ruotata) della foto: ZXing lavora meglio su 1200-1600 px che su 12 MP
+  const out = [];
+  const make = (maxSide, rotate) => {
+    const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.round(img.naturalWidth * scale), h = Math.round(img.naturalHeight * scale);
+    const c = document.createElement('canvas');
+    c.width = rotate ? h : w; c.height = rotate ? w : h;
+    const ctx = c.getContext('2d');
+    if (rotate) { ctx.translate(h, 0); ctx.rotate(Math.PI / 2); }
+    ctx.drawImage(img, 0, 0, w, h);
+    return c;
+  };
+  out.push(make(1600, false), make(1100, false), make(1600, true));
+  return out;
+}
+
+function canvasToFile(c) {
+  return new Promise(res => c.toBlob(b => res(new File([b], 'barcode.jpg', { type: 'image/jpeg' })), 'image/jpeg', 0.92));
+}
+
+async function scanPhoto(file) {
+  if (!file) return;
+  const wasScanning = scanning;
+  if (wasScanning) await stopScanner();
+  if (!fileScanner) {
+    const F = window.Html5QrcodeSupportedFormats;
+    fileScanner = new Html5Qrcode('reader-file', { formatsToSupport: [F.EAN_13, F.EAN_8, F.UPC_A], verbose: false });
+  }
+  $('scanHint').textContent = 'Leggo la foto…';
+  let code = null;
+  try {
+    const img = await loadImage(file);
+    for (const c of imageVariants(img)) {
+      try { code = await fileScanner.scanFile(await canvasToFile(c), false); if (code) break; } catch (e) { /* provo la variante successiva */ }
+    }
+    URL.revokeObjectURL(img.src);
+  } catch (e) { /* immagine non valida */ }
+  $('scanHint').textContent = 'Tieni il libro a 20-25 cm, codice orizzontale e ben illuminato';
+  if (!code) { toast('Nessun codice trovato: avvicinati, riempi la foto con il barcode e riprova', 3500); return; }
+  lastCode = ''; // permetto di rileggere lo stesso codice
+  await onScan(code);
 }
 
 async function stopScanner() {
   if (scanner && scanning) { try { await scanner.stop(); } catch (e) { /* già fermo */ } }
   scanning = false;
   $('scanToggle').textContent = 'Avvia scanner';
+  $('camControls').classList.add('hidden');
 }
 
 function pauseScanner() { if (scanner && scanning) { try { scanner.pause(true); } catch (e) { /* ok */ } } }
@@ -274,7 +380,7 @@ async function handleIsbn(isbn) {
   const dup = data.libri.filter(b => b.isbn === isbn);
   $('scanHint').textContent = 'Cerco ' + isbn + '…';
   const info = await lookupIsbn(isbn);
-  $('scanHint').textContent = 'Inquadra il codice a barre sul retro del libro';
+  $('scanHint').textContent = 'Tieni il libro a 20-25 cm, codice orizzontale e ben illuminato';
   const book = Object.assign({ isbn, titolo: '', autore: '', editore: '', anno: '', copertina: '' }, info || {});
 
   if (!dup.length && info && prefs.autoSave) {
@@ -628,6 +734,24 @@ function bind() {
   $('curProprietario').onchange = e => { prefs.curProprietario = e.target.value; savePrefs(); };
   $('autoSave').onchange = e => { prefs.autoSave = e.target.checked; savePrefs(); };
   $('newRipianoBtn').onclick = openShelfSheet;
+  $('zoom').oninput = e => { prefs.zoom = +e.target.value; savePrefs(); applyZoom(e.target.value); };
+  $('torchBtn').onclick = toggleTorch;
+  $('photoBtn').onclick = () => {
+    if (!prefs.curRipiano) { toast('Prima scegli o crea il ripiano corrente'); return; }
+    $('photoInput').value = '';
+    $('photoInput').click();
+  };
+  $('photoInput').onchange = e => scanPhoto(e.target.files && e.target.files[0]);
+  const quick = async () => {
+    const isbn = normalizeIsbn($('isbnQuick').value);
+    if (!isValidIsbn13(isbn)) { toast('ISBN non valido: controlla le cifre'); return; }
+    $('isbnQuick').value = '';
+    $('isbnQuick').blur();
+    pauseScanner();
+    await handleIsbn(isbn);
+  };
+  $('isbnQuickBtn').onclick = quick;
+  $('isbnQuick').onkeydown = e => { if (e.key === 'Enter') quick(); };
 
   $('sheetClose').onclick = closeSheet;
   $('fSave').onclick = onSheetSave;
